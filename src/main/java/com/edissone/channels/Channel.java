@@ -1,0 +1,102 @@
+package com.edissone.channels;
+
+import com.edissone.model.Message;
+import com.edissone.model.Subscription;
+import com.edissone.model.SubscriptionRequest;
+import com.edissone.model.enums.MessageType;
+import jakarta.websocket.Session;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+import lombok.SneakyThrows;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.collections4.MapUtils;
+
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
+
+@Slf4j
+@RequiredArgsConstructor(access = AccessLevel.PROTECTED)
+public class Channel {
+    @Getter
+    private final String name;
+    private final AtomicLong sequence = new AtomicLong(0);
+    private final Map<String, Map<Long, Subscription>> subscribers = new ConcurrentHashMap<>();
+
+    public static Channel create(String name) {
+        return new Channel(name);
+    }
+
+    public Long nextSequenceId() {
+        return sequence.getAndIncrement();
+    }
+
+    public Subscription subscribe(Session session, SubscriptionRequest request) {
+        final var subscriber = Subscription.create(request.getId(), session);
+        subscribers.computeIfAbsent(session.getId(), __ -> new ConcurrentHashMap<>()).put(subscriber.id(), subscriber);
+        subscriber.push(Message.ack(subscriber.id(), MessageType.SUBSCRIBE, name));
+        return subscriber;
+    }
+
+    public void unsubscribe(Session session, Long id) {
+        final var sub = Optional.ofNullable(session.getId())
+                .map(subscribers::get)
+                .map(map -> {
+                    log.info("unsubscribed: session={}, id={}; from channel={}", session.getId(), id, name);
+                    return map.remove(id);
+                });
+
+        if (Subscription.alive(session)) {
+            sub.ifPresentOrElse(subscriber ->
+                            subscriber.push(Message.ack(subscriber.id(), MessageType.UNSUBSCRIBE, name)),
+                    () -> {
+                        log.warn("no subscription found for session={}, id={}", session.getId(), id);
+                        Subscription.push(session, Message.error(id, "no subscription found with id" + id));
+                    }
+            );
+        }
+
+        if (MapUtils.isEmpty(subscribers.get(session.getId()))) {
+            subscribers.remove(session.getId());
+            log.info("unsubscribed session {} from channel {}", session.getId(), name);
+        }
+    }
+
+    @SneakyThrows
+    public void unsubscribeAll() {
+        log.info("unsubscribing all sessions from channel {}", name);
+        subscribers()
+                .map(Subscription::session)
+                .distinct()
+                .forEach(s -> {
+                    try {
+                        s.close();
+                    } catch (Exception e) {
+                      log.warn("unsubscribed dead session {} from channel {}", s, name);
+                    }
+                });
+        subscribers.clear();
+    }
+
+    public void broadcast(Object message) {
+        final var msg = Message.of(MessageType.MESSAGE, System.currentTimeMillis(), message, this);
+        subscribers().forEach(sub -> sub.push(msg));
+    }
+
+//    private void utilizeDead() {
+//        subscribers()
+//                .filter(sub -> !sub.alive())
+//                .map(sub -> sub.session().getId())
+//                .distinct()
+//                .forEach(subscribers::remove);
+//    }
+
+    private Stream<Subscription> subscribers() {
+        return subscribers.values().stream()
+                .flatMap(map -> map.values().stream());
+    }
+
+}
