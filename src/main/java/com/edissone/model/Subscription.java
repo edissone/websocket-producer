@@ -7,10 +7,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
-public record Subscription(Long id, Session session) {
+public record Subscription(Long id, Session session, int tickInterval) {
 
-    public static Subscription create(Long id, Session session) {
-        return new Subscription(id, session);
+    public static Subscription create(Long id, Session session, int tickInterval) {
+        return new Subscription(id, session, tickInterval);
     }
 
     public Future<Void> push(Message<?> message) {

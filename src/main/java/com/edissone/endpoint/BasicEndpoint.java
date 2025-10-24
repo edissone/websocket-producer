@@ -47,6 +47,7 @@ public class BasicEndpoint implements WebsocketEndpoint, AutoCloseable {
     @OnMessage
     @SuppressWarnings("unchecked")
     public void onMessage(String msg, Session session) {
+        System.out.println("Received message: " + msg);
         log.debug("received message from session={}, message: {}", session.getId(), msg);
 
         final var message = mapMessage(msg, session);
@@ -79,12 +80,12 @@ public class BasicEndpoint implements WebsocketEndpoint, AutoCloseable {
 
     @SuppressWarnings("unchecked")
     private void unsubscribe(Session session, Message<?> message) {
-        Optional.ofNullable(channels.get(message.getChannel()))
+        final var request = mapper.convertValue(message.getParams(), SubscriptionRequest.class);
+        Optional.ofNullable(channels.get(request.getChannel()))
                 .ifPresentOrElse(channel -> {
-                    final var id = (long) ((List<Object>) message.getParams()).getFirst();
-                    channel.unsubscribe(session, id);
+                    channel.unsubscribe(session, request.getId());
                 }, () -> {
-                    log.warn("channel with name={} not found for {}", message.getChannel(), session.getId());
+                    log.warn("channel with name={} not found for {}", request.getChannel(), session.getId());
                     Subscription.push(session, Message.error("channel not found: "));
                 });
     }

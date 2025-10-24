@@ -1,0 +1,6 @@
+services:
+  ws-producer:
+    build: .
+    ports:
+      - "8081:8081"
+    restart: unless-stopped

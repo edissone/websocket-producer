@@ -14,6 +14,7 @@ ext {
     jacksonDatabindVersion = '2.14.2'
 }
 
+
 dependencies {
     implementation 'org.slf4j:slf4j-api:2.0.17'
     implementation "org.glassfish.tyrus:tyrus-server:$tyrusVersion"
@@ -30,6 +31,16 @@ dependencies {
     compileOnly group: "jakarta.websocket", name: "jakarta.websocket-client-api", version: "$tyrusVersion"
     testImplementation platform('org.junit:junit-bom:5.10.0')
     testImplementation 'org.junit.jupiter:junit-jupiter'
+}
+
+tasks.jar{
+    manifest {
+        attributes['Main-Class'] = 'com.edissone.Starter'
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from {
+        configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) }
+    }
 }
 
 test {
