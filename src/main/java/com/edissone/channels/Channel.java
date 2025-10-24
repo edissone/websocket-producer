@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 @Slf4j
@@ -24,8 +25,7 @@ public class Channel {
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(4);
     private final Map<String, Map<Long, Subscription>> subscribers = new ConcurrentHashMap<>();
     private final Map<String, Map<Long, ScheduledFuture<?>>> tasks = new ConcurrentHashMap<>();
-    @Setter
-    private Message<?> lastMessage = null;
+    private final AtomicReference<Message<?>> lastMessage = new AtomicReference<>();
 
     public static Channel create(String name) {
         return new Channel(name);
@@ -36,22 +36,30 @@ public class Channel {
     }
 
     public Subscription subscribe(Session session, SubscriptionRequest request) {
-        final var interval = request.getTickInterval();
+        final var interval =  Math.max(50, request.getTickInterval());
         final var subscriber = Subscription.create(request.getId(), session, request.getTickInterval());
 
         subscribers.computeIfAbsent(session.getId(), __ -> new ConcurrentHashMap<>()).put(subscriber.id(), subscriber);
-        final var future = scheduler.scheduleAtFixedRate(()->{
-            if (!subscriber.alive()){
-                cancelTask(session, subscriber.id());
-                removeSubscription(session, subscriber.id());
-                return;
-            }
+            final var future = scheduler.scheduleAtFixedRate(() -> {
+                try {
+                    if (!subscriber.alive()) {
+                        cancelTask(session, subscriber.id());
+                        removeSubscription(session, subscriber.id());
+                        return;
+                    }
+                    var msg = lastMessage.get();
+                    if (msg != null) subscriber.push(msg);
 
-            subscriber.push(lastMessage);
+                }catch (Exception e) {
+                    log.warn("tick error for session={}",session.getId(),e);
+                }
 
-        }, 0,interval, TimeUnit.MILLISECONDS);
-        tasks.computeIfAbsent(session.getId(), __ -> new ConcurrentHashMap<>())
-                .put(subscriber.id(), future);
+            }, 0, interval, TimeUnit.MILLISECONDS);
+
+
+            tasks.computeIfAbsent(session.getId(), __ -> new ConcurrentHashMap<>())
+                    .put(subscriber.id(), future);
+
 
         subscriber.push(Message.ack(subscriber.id(), MessageType.SUBSCRIBE, name));
         return subscriber;
@@ -98,8 +106,8 @@ public class Channel {
         subscribers.clear();
     }
 
-    public void broadcast(Object message) {
-        final var msg = Message.of(MessageType.MESSAGE, System.currentTimeMillis(), message, this);
+    public void broadcast() {
+        final var msg = lastMessage.get();
         subscribers().forEach(sub -> sub.push(msg));
     }
 
@@ -121,13 +129,12 @@ public class Channel {
     private void removeSubscription(Session session, Long subscriptionId) {
         Optional.ofNullable(subscribers.get(session.getId()))
                 .ifPresent(m->m.remove(subscriptionId));
-        if (MapUtils.isEmpty(tasks.get(session.getId()))){
+        if (MapUtils.isEmpty(subscribers.get(session.getId()))){
             subscribers.remove(session.getId());
         }
 
 
     }
-
     private Stream<Subscription> subscribers() {
         return subscribers.values().stream()
                 .flatMap(map -> map.values().stream());
