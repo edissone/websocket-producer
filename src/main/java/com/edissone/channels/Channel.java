@@ -25,6 +25,7 @@ public class Channel {
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(4);
     private final Map<String, Map<Long, Subscription>> subscribers = new ConcurrentHashMap<>();
     private final Map<String, Map<Long, ScheduledFuture<?>>> tasks = new ConcurrentHashMap<>();
+    @Getter
     private final AtomicReference<Message<?>> lastMessage = new AtomicReference<>();
 
     public static Channel create(String name) {

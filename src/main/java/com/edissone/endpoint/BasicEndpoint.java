@@ -15,7 +15,6 @@ import jakarta.websocket.server.ServerEndpoint;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -82,9 +81,7 @@ public class BasicEndpoint implements WebsocketEndpoint, AutoCloseable {
     private void unsubscribe(Session session, Message<?> message) {
         final var request = mapper.convertValue(message.getParams(), SubscriptionRequest.class);
         Optional.ofNullable(channels.get(request.getChannel()))
-                .ifPresentOrElse(channel -> {
-                    channel.unsubscribe(session, request.getId());
-                }, () -> {
+                .ifPresentOrElse(channel -> channel.unsubscribe(session, request.getId()), () -> {
                     log.warn("channel with name={} not found for {}", request.getChannel(), session.getId());
                     Subscription.push(session, Message.error("channel not found: "));
                 });
@@ -114,9 +111,7 @@ public class BasicEndpoint implements WebsocketEndpoint, AutoCloseable {
     }
 
     @Override
-    public void close() throws Exception {
-        channels.forEach((__, channel) -> {
-            channel.unsubscribeAll();
-        });
+    public void close(){
+        channels.forEach((__, channel) -> channel.unsubscribeAll());
     }
 }

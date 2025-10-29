@@ -29,7 +29,7 @@ public class Starter {
         server.start();
         Runtime.getRuntime().addShutdownHook(new Thread(server::stop));
 
-        kevinUpdateChannel.setLastMessage(Message.of
+        kevinUpdateChannel.getLastMessage().set(Message.of
                 (MessageType.MESSAGE,System.currentTimeMillis(),"HELLO, it's Kevin", kevinUpdateChannel));
 
         while (true) {
